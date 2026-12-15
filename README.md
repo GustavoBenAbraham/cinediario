@@ -24,9 +24,11 @@ gratuitas** — e os dados morando no meu aparelho, não num servidor de ningué
 - **Diário cronológico** com busca e filtros (5 estrelas, com review, curtidos,
   reassistidas), agrupado por mês.
 - **Quero ver** (watchlist), **listas** próprias e prateleira de **4 favoritos**.
-- **Números**: total de assistidos, filmes no ano, nota média, distribuição de
-  notas, sessões por mês, gêneros, diretores, países e décadas — tudo calculado
-  no aparelho.
+- **Números**: estatísticas completas com seletor por ano — assistidos, sessões,
+  nota média, reviews, curtidos, reassistidas, watchlist, listas, distribuição
+  de notas, sessões por mês/ano/dia da semana, rankings de diretores, gêneros,
+  países e décadas, cinco/meia estrela recentes, favoritos e horas assistidas
+  quando a duração estiver salva. Tudo calculado no aparelho.
 - **Importação**: backup próprio (.json) e os CSVs de exportação do Letterboxd
   (`diary.csv`, `ratings.csv`, `watched.csv`, `watchlist.csv`, `reviews.csv`),
   com deduplicação — importar de novo não duplica, e as reviews preenchem as

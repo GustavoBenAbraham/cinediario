@@ -17,6 +17,7 @@ let abaAtual = "inicio";
 let buscaDiario = "", filtroDiario = "todos";
 let buscaQueroVer = "";
 let listaAbertaId = null;
+let periodoNumeros = "tudo";
 
 const $ = (s, el) => (el || document).querySelector(s);
 const app = $("#app");
@@ -62,6 +63,7 @@ function acharOuCriarFilme(dados) {
     f = { id: uid(), title: dados.title, year: dados.year ?? null,
       director: dados.director || "", genre: dados.genre || "",
       country: dados.country || "", poster: dados.poster || "",
+      runtime: dados.runtime || null,
       imdbId: dados.imdbId || "", liked: !!dados.liked,
       favorite: false, favOrder: null };
     estado.films.push(f);
@@ -70,6 +72,7 @@ function acharOuCriarFilme(dados) {
     if (dados.genre && !f.genre) f.genre = dados.genre;
     if (dados.country && !f.country) f.country = dados.country;
     if (dados.poster) f.poster = dados.poster;
+    if (dados.runtime) f.runtime = dados.runtime;
     if (dados.imdbId) f.imdbId = dados.imdbId;
     if (dados.liked) f.liked = true;
   }
@@ -100,11 +103,17 @@ function toast(msg) {
 }
 
 /* ---------- Estatísticas ---------- */
-function estatisticas() {
-  const assistidos = new Set(estado.entries.map((e) => e.filmId));
-  const avaliadas = estado.entries.filter((e) => e.rating);
-  const filmesAvaliados = new Set(avaliadas.map((e) => e.filmId));
+const dividirValores = (valor) => String(valor || "")
+  .split(",").map((v) => v.trim()).filter(Boolean);
+function estatisticas(periodo = "tudo") {
   const anoAtual = new Date().getFullYear();
+  const anoPeriodo = periodo === "tudo" ? null : Number(periodo);
+  const entradas = anoPeriodo
+    ? estado.entries.filter((e) => e.date && +e.date.slice(0, 4) === anoPeriodo)
+    : estado.entries;
+  const assistidos = new Set(entradas.map((e) => e.filmId));
+  const avaliadas = entradas.filter((e) => e.rating);
+  const filmesAvaliados = new Set(avaliadas.map((e) => e.filmId));
   const nesteAno = new Set(estado.entries
     .filter((e) => e.date && +e.date.slice(0, 4) === anoAtual).map((e) => e.filmId));
   const media = avaliadas.length
@@ -112,31 +121,72 @@ function estatisticas() {
   const distribuicao = {};
   for (let n = 0.5; n <= 5; n += 0.5) distribuicao[n] = 0;
   avaliadas.forEach((e) => { distribuicao[e.rating] = (distribuicao[e.rating] || 0) + 1; });
-  const contarPor = (fn) => {
+
+  const contarPor = (fn, dividir = false) => {
     const mapa = new Map();
     assistidos.forEach((id) => {
-      const v = fn(filmePorId(id) || {});
-      if (v) mapa.set(v, (mapa.get(v) || 0) + 1);
+      const bruto = fn(filmePorId(id) || {});
+      const valores = dividir ? dividirValores(bruto) : (bruto ? [bruto] : []);
+      [...new Set(valores)].forEach((v) => mapa.set(v, (mapa.get(v) || 0) + 1));
     });
-    return [...mapa.entries()].sort((a, b) => b[1] - a[1]);
+    return [...mapa.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"));
   };
+  const faltantes = (campo) => [...assistidos]
+    .filter((id) => !(filmePorId(id) || {})[campo]).length;
+
+  const anoGrafico = anoPeriodo || anoAtual;
   const porMes = Array(12).fill(0);
+  const porDiaSemana = Array(7).fill(0);
+  const porAno = new Map();
   estado.entries.forEach((e) => {
-    if (e.date && +e.date.slice(0, 4) === anoAtual) porMes[+e.date.slice(5, 7) - 1]++;
+    if (!e.date) return;
+    const ano = +e.date.slice(0, 4);
+    porAno.set(ano, (porAno.get(ano) || 0) + 1);
   });
+  entradas.forEach((e) => {
+    if (!e.date) return;
+    if (+e.date.slice(0, 4) === anoGrafico) porMes[+e.date.slice(5, 7) - 1]++;
+    const [a, m, d] = e.date.split("-").map(Number);
+    porDiaSemana[new Date(a, m - 1, d).getDay()]++;
+  });
+  const anosDisponiveis = [...porAno.keys()].sort((a, b) => b - a);
+
+  let minutos = 0, sessoesComDuracao = 0;
+  entradas.forEach((e) => {
+    const duracao = Number((filmePorId(e.filmId) || {}).runtime);
+    if (duracao > 0) { minutos += duracao; sessoesComDuracao++; }
+  });
+  const recentesPorNota = (nota) => entradas
+    .filter((e) => e.rating === nota)
+    .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+    .slice(0, 8);
+
   return {
+    periodo, anoPeriodo, anoGrafico, anosDisponiveis,
     total: assistidos.size, avaliados: filmesAvaliados.size,
-    registros: estado.entries.length,
-    datados: estado.entries.filter((e) => e.date).length,
+    registros: entradas.length,
+    datados: entradas.filter((e) => e.date).length,
     nesteAno: nesteAno.size, media, distribuicao,
-    generos: contarPor((f) => f.genre),
-    diretores: contarPor((f) => f.director),
-    paises: contarPor((f) => f.country),
+    generos: contarPor((f) => f.genre, true),
+    diretores: contarPor((f) => f.director, true),
+    paises: contarPor((f) => f.country, true),
     decadas: contarPor((f) => f.year ? Math.floor(f.year / 10) * 10 + "s" : "")
       .sort((a, b) => parseInt(a[0]) - parseInt(b[0])),
-    porMes, anoAtual,
-    curtidos: estado.films.filter((f) => f.liked).length,
-    reviews: estado.entries.filter((e) => e.review).length,
+    porMes, porDiaSemana,
+    porAno: [...porAno.entries()].sort((a, b) => a[0] - b[0])
+      .map(([ano, n]) => [String(ano), n]),
+    anoAtual,
+    curtidos: [...assistidos].filter((id) => (filmePorId(id) || {}).liked).length,
+    reassistidas: entradas.filter((e) => e.rewatch).length,
+    reviews: entradas.filter((e) => e.review && e.review.trim()).length,
+    horas: minutos ? minutos / 60 : 0,
+    sessoesComDuracao,
+    faltamDiretor: faltantes("director"),
+    faltamGenero: faltantes("genre"),
+    faltamPais: faltantes("country"),
+    faltamPoster: faltantes("poster"),
+    melhores: recentesPorNota(5),
+    piores: recentesPorNota(0.5),
   };
 }
 
@@ -231,6 +281,7 @@ function ligarBuscaOMDb(prefixo, aoEscolher) {
             director: limpo(d.Director), genre: limpo(d.Genre),
             country: limpo(d.Country),
             poster: limpo(d.Poster), imdbId: d.imdbID || b.dataset.imdb,
+            runtime: parseInt(d.Runtime, 10) || null,
           });
           caixa.innerHTML = `<p class="omdb-ok">Preenchido a partir da OMDb. Confira e ajuste se quiser. ✓</p>`;
         } catch (err) {
@@ -471,40 +522,125 @@ function telaListas() {
     b.addEventListener("click", () => { listaAbertaId = b.dataset.lista; telaListas(); window.scrollTo(0, 0); }));
 }
 
-function barras(pares, limite) {
+function barras(pares, limite, vazio) {
   const top = pares.slice(0, limite || 10);
-  if (!top.length) return `<p class="suave pequeno">Sem dados ainda — importe o histórico ou preencha diretor/gênero/país ao registrar.</p>`;
-  const max = Math.max(...top.map((p) => p[1]));
-  return top.map(([rotulo, n]) => `
-    <div class="barra-linha"><span>${esc(rotulo)}</span>
-      <span class="barra"><i style="width:${Math.round(n / max * 100)}%"></i></span>
-      <span class="suave">${n}</span></div>`).join("");
+  if (!top.length)
+    return `<p class="suave pequeno">${esc(vazio || "Sem dados ainda neste período.")}</p>`;
+  const max = Math.max(...top.map((p) => p[1]), 1);
+  return `<div class="barras">${top.map(([rotulo, n]) => `
+    <div class="barra-linha"><span title="${esc(rotulo)}">${esc(rotulo)}</span>
+      <span class="barra"><i style="width:${Math.max(2, Math.round(n / max * 100))}%"></i></span>
+      <span class="barra-valor">${n}</span></div>`).join("")}</div>`;
+}
+function secaoNumeros(titulo, conteudo, nota) {
+  return `<section class="secao-numeros"><div class="secao-cabecalho">
+    <h3>${esc(titulo)}</h3>${nota ? `<span>${esc(nota)}</span>` : ""}</div>${conteudo}</section>`;
+}
+function gradePosterEntradas(entradas, vazio) {
+  if (!entradas.length) return `<p class="suave pequeno">${esc(vazio)}</p>`;
+  return `<div class="grade-posters">${entradas.map((e) => {
+    const f = filmePorId(e.filmId) || { title: "?", year: "" };
+    return `<button class="poster-card" type="button" data-registro="${e.id}">
+      <span class="poster-moldura">${f.poster
+        ? `<img src="${esc(f.poster)}" alt="" loading="lazy" onerror="this.remove()">`
+        : `<span class="poster-tipografico"><b>${esc(f.title)}</b><span>${esc(f.year || "")}</span></span>`}
+      </span>
+      <span class="poster-legenda"><b>${esc(f.title)}</b>
+      <span>${esc(f.year || "")}${e.date ? " · " + esc(fmtData(e.date)) : ""}</span></span>
+    </button>`;
+  }).join("")}</div>`;
 }
 
 function telaNumeros() {
-  const s = estatisticas();
+  if (periodoNumeros !== "tudo" &&
+      !estado.entries.some((e) => e.date && e.date.startsWith(periodoNumeros + "-")))
+    periodoNumeros = "tudo";
+  const s = estatisticas(periodoNumeros);
+  const geral = estatisticas("tudo");
   const meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const dias = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+  const maiorDia = Math.max(...s.porDiaSemana);
+  const diaTop = maiorDia ? dias[s.porDiaSemana.indexOf(maiorDia)] : "—";
+  const favoritos = estado.films.filter((f) => f.favorite)
+    .sort((a, b) => (a.favOrder ?? 99) - (b.favOrder ?? 99)).slice(0, 4);
+  const faltantes = [
+    s.faltamDiretor ? `${s.faltamDiretor} sem diretor` : "",
+    s.faltamGenero ? `${s.faltamGenero} sem gênero` : "",
+    s.faltamPais ? `${s.faltamPais} sem país` : "",
+    s.faltamPoster ? `${s.faltamPoster} sem capa` : "",
+  ].filter(Boolean);
+  const rotuloPeriodo = s.anoPeriodo ? `em ${s.anoPeriodo}` : "em todo o diário";
+
   app.innerHTML = `
-    <h2 style="margin-top:6px">Meus números</h2>
-    <div class="grade-numeros">
-      <div class="numero"><b>${s.total}</b><span>assistidos</span></div>
-      <div class="numero"><b>${s.avaliados}</b><span>avaliados</span></div>
-      <div class="numero"><b>${s.reviews}</b><span>reviews</span></div>
+    <div class="titulo-tela"><div><p class="olho">Estatísticas completas</p>
+      <h2>Meus números</h2></div><span class="selo-pro">grátis</span></div>
+    <div class="chips chips-periodo" role="tablist" aria-label="Período das estatísticas">
+      <button type="button" class="chip ${periodoNumeros === "tudo" ? "ativa" : ""}" data-periodo="tudo">Tudo</button>
+      ${s.anosDisponiveis.map((ano) => `<button type="button"
+        class="chip ${String(ano) === periodoNumeros ? "ativa" : ""}" data-periodo="${ano}">${ano}</button>`).join("")}
+    </div>
+    <p class="suave pequeno periodo-nota">Mostrando ${rotuloPeriodo}. Watchlist e listas são sempre o total atual.</p>
+
+    <div class="grade-numeros grade-numeros-pro">
+      <div class="numero numero-destaque"><b>${s.total}</b><span>filmes assistidos</span></div>
+      <div class="numero"><b>${s.registros}</b><span>sessões registradas</span></div>
       <div class="numero"><b>${s.nesteAno}</b><span>em ${s.anoAtual}</span></div>
       <div class="numero"><b>${s.media ? s.media.toFixed(2).replace(".", ",") : "—"}</b><span>nota média</span></div>
+      <div class="numero"><b>${s.reviews}</b><span>reviews escritas</span></div>
       <div class="numero"><b>${s.curtidos}</b><span>curtidos ♥</span></div>
+      <div class="numero"><b>${s.reassistidas}</b><span>reassistidas</span></div>
+      <div class="numero"><b>${estado.watchlist.length}</b><span>na watchlist</span></div>
+      <div class="numero"><b>${estado.lists.length}</b><span>listas</span></div>
+      ${s.horas ? `<div class="numero"><b>${Math.round(s.horas).toLocaleString("pt-BR")}h</b>
+        <span>assistidas · ${s.sessoesComDuracao} sessões com duração</span></div>` : ""}
+      <div class="numero"><b>${esc(diaTop)}</b><span>dia mais comum</span></div>
     </div>
-    <h3>Distribuição de notas</h3>
-    ${barras(Object.entries(s.distribuicao).reverse()
-      .map(([n, c]) => [estrelas(+n), c]), 10)}
-    <h3>Sessões por mês em ${s.anoAtual}</h3>
-    ${barras(meses.map((m, i) => [m, s.porMes[i]]), 12)}
-    <h3>Gêneros mais assistidos</h3>${barras(s.generos)}
-    <h3>Diretores mais assistidos</h3>${barras(s.diretores)}
-    <h3>Países</h3>${barras(s.paises)}
-    <h3>Por década</h3>${barras(s.decadas, 14)}
-    <p class="suave pequeno" style="margin-top:22px">Estatísticas completas e gratuitas,
-    calculadas no seu aparelho a partir do seu diário.</p>`;
+
+    ${secaoNumeros("Distribuição de notas",
+      barras(Object.entries(s.distribuicao).reverse().map(([n, c]) => [estrelas(+n), c]), 10,
+        "Nenhuma nota registrada neste período."),
+      `${s.avaliados} filmes avaliados`)}
+    ${secaoNumeros(`Sessões por mês em ${s.anoGrafico}`,
+      barras(meses.map((m, i) => [m, s.porMes[i]]), 12, "Nenhuma sessão datada neste ano."))}
+    ${secaoNumeros("Sessões por ano", barras(s.porAno.slice(-16), 16,
+      "Registre datas no diário para ver sua linha do tempo."))}
+    ${secaoNumeros("Dia da semana",
+      barras(dias.map((d, i) => [d, s.porDiaSemana[i]]), 7,
+        "Nenhuma sessão datada neste período."))}
+
+    ${faltantes.length ? `<div class="aviso-dados"><div><b>Dados ainda incompletos</b>
+      <p>${esc(faltantes.join(" · "))}. Os rankings abaixo usam só o que já está preenchido.</p></div>
+      <button class="btn-sec" type="button" id="completar-dados">Completar dados</button></div>` : ""}
+
+    ${secaoNumeros("Diretores mais assistidos", barras(s.diretores, 12,
+      "Diretores ainda não preenchidos neste período."))}
+    ${secaoNumeros("Gêneros mais assistidos", barras(s.generos, 12,
+      "Gêneros ainda não preenchidos neste período."))}
+    ${secaoNumeros("Países", barras(s.paises, 12,
+      "Países ainda não preenchidos neste período."))}
+    ${secaoNumeros("Décadas dos filmes", barras(s.decadas, 16,
+      "Anos dos filmes ainda não preenchidos."))}
+
+    ${secaoNumeros("Cinco estrelas recentes",
+      gradePosterEntradas(s.melhores, "Nenhum filme 5 estrelas neste período."))}
+    ${secaoNumeros("Meia estrela recentes",
+      gradePosterEntradas(s.piores, "Nenhum filme meia estrela neste período."))}
+    ${secaoNumeros("Favoritos", favoritos.length ? `<div class="prateleira">
+      ${favoritos.map((f) => `<button class="capa ${f.poster ? "com-poster" : ""}" type="button" data-fav="${f.id}">
+        ${f.poster ? `<img src="${esc(f.poster)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+        <span class="capa-texto"><b>${esc(f.title)}</b><span>${esc(f.year || "")}</span></span></button>`).join("")}
+      </div>` : `<p class="suave pequeno">Nenhum favorito escolhido ainda.</p>`)}
+
+    <p class="suave pequeno rodape-numeros">Tudo calculado no seu aparelho, a partir do seu diário.
+    ${geral.total} filmes assistidos no total, sem assinatura e sem mandar seus dados para fora.</p>`;
+
+  app.querySelectorAll("[data-periodo]").forEach((b) =>
+    b.addEventListener("click", () => { periodoNumeros = b.dataset.periodo; telaNumeros(); }));
+  const completar = $("#completar-dados");
+  if (completar) completar.addEventListener("click", abrirDados);
+  app.querySelectorAll("[data-fav]").forEach((b) =>
+    b.addEventListener("click", () => abrirFilme(b.dataset.fav)));
+  ligarRegistros(app);
 }
 
 const TELAS = { inicio: telaInicio, diario: telaDiario, querover: telaQueroVer,
@@ -610,6 +746,7 @@ function abrirFormRegistro(entrada, filmePre) {
     ${entrada ? "" : htmlBuscaOMDb("fr")}
     <form id="form-registro">
       <input type="hidden" id="fr-poster" value="${esc(f ? f.poster || "" : "")}">
+      <input type="hidden" id="fr-runtime" value="${esc(f ? f.runtime || "" : "")}">
       <input type="hidden" id="fr-imdb" value="${esc(f ? f.imdbId || "" : "")}">
       <div id="fr-poster-preview">${f && f.poster ? `<img class="poster-preview" src="${esc(f.poster)}" alt="">` : ""}</div>
       <label for="fr-titulo">Título *</label>
@@ -681,6 +818,7 @@ function abrirFormRegistro(entrada, filmePre) {
     if (d.genre) $("#fr-genero").value = d.genre;
     if (d.country) $("#fr-pais").value = d.country;
     $("#fr-poster").value = d.poster || "";
+    $("#fr-runtime").value = d.runtime || "";
     $("#fr-imdb").value = d.imdbId || "";
     $("#fr-poster-preview").innerHTML = d.poster
       ? `<img class="poster-preview" src="${esc(d.poster)}" alt="">` : "";
@@ -703,6 +841,7 @@ function abrirFormRegistro(entrada, filmePre) {
       genre: $("#fr-genero").value.trim(),
       country: $("#fr-pais").value.trim(),
       poster: $("#fr-poster").value.trim(),
+      runtime: Number($("#fr-runtime").value) || null,
       imdbId: $("#fr-imdb").value.trim(),
       liked: $("#fr-curtido").checked,
     });
@@ -732,6 +871,7 @@ function abrirFormQueroVer() {
     ${htmlBuscaOMDb("qv")}
     <form id="form-qv">
       <input type="hidden" id="qv-poster" value="">
+      <input type="hidden" id="qv-runtime" value="">
       <input type="hidden" id="qv-imdb" value="">
       <div id="qv-poster-preview"></div>
       <label for="qv-titulo">Título *</label><input id="qv-titulo" required autocomplete="off">
@@ -752,6 +892,7 @@ function abrirFormQueroVer() {
     if (d.genre) $("#qv-genero").value = d.genre;
     if (d.country) $("#qv-pais").value = d.country;
     $("#qv-poster").value = d.poster || "";
+    $("#qv-runtime").value = d.runtime || "";
     $("#qv-imdb").value = d.imdbId || "";
     $("#qv-poster-preview").innerHTML = d.poster
       ? `<img class="poster-preview" src="${esc(d.poster)}" alt="">` : "";
@@ -764,6 +905,7 @@ function abrirFormQueroVer() {
       genre: $("#qv-genero").value.trim(),
       country: $("#qv-pais").value.trim(),
       poster: $("#qv-poster").value.trim(),
+      runtime: Number($("#qv-runtime").value) || null,
       imdbId: $("#qv-imdb").value.trim() });
     if (!estado.watchlist.some((w) => w.filmId === filme.id))
       estado.watchlist.push({ filmId: filme.id, added: new Date().toISOString().slice(0, 10) });
@@ -1022,8 +1164,10 @@ function abrirDados() {
       $("#chave-omdb").focus();
       return;
     }
-    const faltantes = estado.films.filter((f) => !f.poster).slice(0, 50);
-    if (!faltantes.length) { toast("Todos os filmes já têm capa. 🎬"); return; }
+    const faltantes = estado.films
+      .filter((f) => !f.poster || !f.director || !f.genre || !f.country || !f.runtime)
+      .slice(0, 50);
+    if (!faltantes.length) { toast("Capas e dados já estão completos. 🎬"); return; }
     btn.disabled = true;
     let achadas = 0, semResultado = 0;
     try {
@@ -1034,12 +1178,13 @@ function abrirDados() {
         if (f.year) params.y = String(f.year);
         const d = await omdb(params);
         const limpo = (v) => (v && v !== "N/A" ? v : "");
-        if (d && d.Response !== "False" && limpo(d.Poster)) {
-          f.poster = limpo(d.Poster);
+        if (d && d.Response !== "False" && (limpo(d.Poster) || limpo(d.Director) || limpo(d.Runtime))) {
+          if (limpo(d.Poster)) f.poster = limpo(d.Poster);
           if (!f.imdbId && d.imdbID) f.imdbId = d.imdbID;
           if (!f.director && limpo(d.Director)) f.director = limpo(d.Director);
           if (!f.genre && limpo(d.Genre)) f.genre = limpo(d.Genre);
           if (!f.country && limpo(d.Country)) f.country = limpo(d.Country);
+          if (!f.runtime && parseInt(d.Runtime, 10)) f.runtime = parseInt(d.Runtime, 10);
           achadas++;
         } else semResultado++;
       }
@@ -1105,6 +1250,15 @@ $("#btn-dados").addEventListener("click", abrirDados);
   if (salvo && Array.isArray(salvo.films)) estado = salvo;
   if (!estado.films.length) { semearFavoritos(); salvar(); }
   mostrarAba("inicio");
-  if ("serviceWorker" in navigator)
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    let recarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (recarregou) return;
+      recarregou = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then((reg) => reg.update())
+      .catch(() => {});
+  }
 })();
