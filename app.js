@@ -61,13 +61,16 @@ function acharOuCriarFilme(dados) {
   if (!f) {
     f = { id: uid(), title: dados.title, year: dados.year ?? null,
       director: dados.director || "", genre: dados.genre || "",
-      country: dados.country || "", liked: !!dados.liked,
+      country: dados.country || "", poster: dados.poster || "",
+      imdbId: dados.imdbId || "", liked: !!dados.liked,
       favorite: false, favOrder: null };
     estado.films.push(f);
   } else {
     if (dados.director && !f.director) f.director = dados.director;
     if (dados.genre && !f.genre) f.genre = dados.genre;
     if (dados.country && !f.country) f.country = dados.country;
+    if (dados.poster) f.poster = dados.poster;
+    if (dados.imdbId) f.imdbId = dados.imdbId;
     if (dados.liked) f.liked = true;
   }
   return f;
@@ -137,13 +140,158 @@ function estatisticas() {
   };
 }
 
+/* ---------- Pôster ---------- */
+function htmlMini(f) {
+  if (f && f.poster)
+    return `<span class="mini com-poster"><img src="${esc(f.poster)}" alt="" loading="lazy"
+      onerror="this.parentNode.classList.remove('com-poster');this.remove()"></span>`;
+  return `<span class="mini">${esc(f && f.year ? f.year : "")}</span>`;
+}
+function htmlPosterGrande(f) {
+  if (!f || !f.poster) return "";
+  return `<img class="poster-grande" src="${esc(f.poster)}" alt="Pôster de ${esc(f.title)}"
+    onerror="this.remove()">`;
+}
+
+/* ---------- Busca OMDb (chave só no aparelho) ---------- */
+const CHAVE_OMDB = "cinediario-omdb-key";
+const lerChaveOMDb = () => { try { return localStorage.getItem(CHAVE_OMDB) || ""; } catch { return ""; } };
+async function omdb(params) {
+  const chave = lerChaveOMDb();
+  if (!chave) throw new Error("sem-chave");
+  const url = "https://www.omdbapi.com/?" + new URLSearchParams({ ...params, apikey: chave });
+  let resp;
+  try { resp = await fetch(url); }
+  catch { throw new Error("offline"); }
+  if (resp.status === 401) throw new Error("chave-invalida");
+  if (resp.status === 429) throw new Error("cota");
+  if (!resp.ok) throw new Error("rede");
+  const dados = await resp.json();
+  if (dados.Response === "False") {
+    const erro = (dados.Error || "").toLowerCase();
+    if (erro.includes("invalid api key")) throw new Error("chave-invalida");
+    if (erro.includes("limit")) throw new Error("cota");
+    if (erro.includes("not found")) return { Search: [], totalResults: "0" };
+    throw new Error(dados.Error || "rede");
+  }
+  return dados;
+}
+function mensagemErroOMDb(err) {
+  const msgs = {
+    "sem-chave": "Para buscar filmes, cole sua chave gratuita da OMDb em Dados → Busca de filmes (OMDb).",
+    "chave-invalida": "Chave OMDb inválida ou ainda não ativada. Confira em Dados → Busca de filmes (OMDb) — a ativação chega por e-mail.",
+    "cota": "Cota diária gratuita da OMDb atingida. Tente de novo amanhã ou preencha na mão.",
+    "offline": "Sem conexão agora. A busca precisa de internet; o resto do diário funciona offline.",
+    "rede": "A OMDb não respondeu direito agora. Tente de novo em instantes.",
+  };
+  return msgs[err.message] || "Algo deu errado na busca. Você pode preencher na mão.";
+}
+function htmlBuscaOMDb(prefixo) {
+  return `<div class="busca-omdb">
+    <label for="${prefixo}-busca">Buscar filme (OMDb)</label>
+    <div class="busca-omdb-linha">
+      <input id="${prefixo}-busca" type="search" autocomplete="off"
+        placeholder="Digite o título, ex.: Suspiria" aria-label="Buscar filme na OMDb">
+      <select id="${prefixo}-tipo" aria-label="Tipo de busca">
+        <option value="movie" selected>Filmes</option>
+        <option value="series">Séries</option>
+        <option value="">Tudo</option>
+      </select>
+    </div>
+    <div id="${prefixo}-resultados" class="omdb-resultados" aria-live="polite"></div>
+    <p class="suave pequeno">Achou o filme? Toque nele que eu preencho título, ano, diretor,
+    gênero, país e pôster. Tudo continua editável.</p>
+  </div>`;
+}
+function ligarBuscaOMDb(prefixo, aoEscolher) {
+  const campo = document.getElementById(prefixo + "-busca");
+  const tipo = document.getElementById(prefixo + "-tipo");
+  const caixa = document.getElementById(prefixo + "-resultados");
+  if (!campo || !caixa) return;
+  let timer = null, pagina = 1, termoAtual = "", total = 0, buscando = false;
+  const tipoRotulo = (t) => ({ movie: "filme", series: "série", episode: "episódio" }[t] || t || "");
+  function itemHTML(r) {
+    const poster = r.Poster && r.Poster !== "N/A" ? r.Poster : "";
+    return `<button type="button" class="omdb-item" data-imdb="${esc(r.imdbID)}">
+      ${poster ? `<img src="${esc(poster)}" alt="" loading="lazy" onerror="this.remove()">`
+               : `<span class="omdb-sem-poster">${esc(r.Year || "")}</span>`}
+      <span class="omdb-corpo"><b>${esc(r.Title)}</b>
+      <span>${esc(r.Year || "")}${r.Type ? " · " + esc(tipoRotulo(r.Type)) : ""}</span></span>
+    </button>`;
+  }
+  function ligarItens() {
+    caixa.querySelectorAll("[data-imdb]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          const d = await omdb({ i: b.dataset.imdb, plot: "short" });
+          const limpo = (v) => (v && v !== "N/A" ? v : "");
+          aoEscolher({
+            title: limpo(d.Title), year: parseInt(d.Year, 10) || null,
+            director: limpo(d.Director), genre: limpo(d.Genre),
+            country: limpo(d.Country),
+            poster: limpo(d.Poster), imdbId: d.imdbID || b.dataset.imdb,
+          });
+          caixa.innerHTML = `<p class="omdb-ok">Preenchido a partir da OMDb. Confira e ajuste se quiser. ✓</p>`;
+        } catch (err) {
+          caixa.innerHTML = `<p class="omdb-erro">${esc(mensagemErroOMDb(err))}</p>`;
+        }
+      }));
+  }
+  async function buscar(mais) {
+    if (buscando) return;
+    const termo = campo.value.trim();
+    if (termo.length < 3) {
+      caixa.innerHTML = termo ? `<p class="suave pequeno">Digite pelo menos 3 letras…</p>` : "";
+      return;
+    }
+    if (!lerChaveOMDb()) {
+      caixa.innerHTML = `<p class="omdb-erro">${esc(mensagemErroOMDb(new Error("sem-chave")))}</p>`;
+      return;
+    }
+    buscando = true;
+    if (!mais) { pagina = 1; termoAtual = termo; caixa.innerHTML = `<p class="suave pequeno">Buscando…</p>`; }
+    try {
+      const params = { s: termoAtual, page: String(pagina) };
+      if (tipo.value) params.type = tipo.value;
+      const dados = await omdb(params);
+      const resultados = dados.Search || [];
+      total = parseInt(dados.totalResults, 10) || resultados.length;
+      if (!resultados.length && !mais) {
+        caixa.innerHTML = `<p class="suave pequeno">Nenhum filme encontrado para “${esc(termoAtual)}”.
+          Tente o título original em inglês.</p>`;
+        return;
+      }
+      const html = resultados.map(itemHTML).join("");
+      const mostrados = caixa.querySelectorAll("[data-imdb]").length + resultados.length;
+      const botaoMais = mostrados < total
+        ? `<button type="button" class="btn-sec omdb-mais">Mostrar mais (${mostrados} de ${total})</button>` : "";
+      if (mais) {
+        const antigo = caixa.querySelector(".omdb-mais");
+        if (antigo) antigo.remove();
+        caixa.insertAdjacentHTML("beforeend", html + botaoMais);
+      } else caixa.innerHTML = html + botaoMais;
+      ligarItens();
+      const btnMais = caixa.querySelector(".omdb-mais");
+      if (btnMais) btnMais.addEventListener("click", () => { pagina++; buscar(true); });
+    } catch (err) {
+      caixa.innerHTML = `<p class="omdb-erro">${esc(mensagemErroOMDb(err))}</p>`;
+    } finally { buscando = false; }
+  }
+  campo.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => buscar(false), 450);
+  });
+  tipo.addEventListener("change", () => buscar(false));
+}
+
 /* ---------- Telas ---------- */
 function htmlRegistro(e) {
   const f = filmePorId(e.filmId) || { title: "?", year: "" };
   const meta = [fmtData(e.date), f.director, e.rewatch ? "reassistida" : "",
     f.liked ? "♥" : ""].filter(Boolean).join(" · ");
   return `<button class="registro" type="button" data-registro="${e.id}">
-    <span class="mini">${esc(f.year || "")}</span>
+    ${htmlMini(f)}
     <span class="corpo">
       <span class="titulo">${esc(f.title)}${f.year ? ` <span class="suave">(${f.year})</span>` : ""}</span>
       <span class="meta" style="display:block">${esc(meta)}</span>
@@ -170,8 +318,9 @@ function telaInicio() {
     </div>
     <h2>Meus favoritos</h2>
     <div class="prateleira">
-      ${favoritos.map((f) => `<button class="capa" type="button" data-fav="${f.id}">
-        <b>${esc(f.title)}</b><span>${esc(f.year || "")}</span></button>`).join("")}
+      ${favoritos.map((f) => `<button class="capa ${f.poster ? "com-poster" : ""}" type="button" data-fav="${f.id}">
+        ${f.poster ? `<img src="${esc(f.poster)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+        <span class="capa-texto"><b>${esc(f.title)}</b><span>${esc(f.year || "")}</span></span></button>`).join("")}
     </div>
     ${s.total === 0 ? `<div class="cartao" style="margin-top:22px">
       <h3 style="margin-top:0">Sua caderneta está esperando</h3>
@@ -256,7 +405,7 @@ function telaQueroVer() {
     <div style="margin-top:14px">
     ${itens.length ? itens.slice(0, 300).map(({ f }) => `
       <button class="registro" type="button" data-qv="${f.id}">
-        <span class="mini">${esc(f.year || "")}</span>
+        ${htmlMini(f)}
         <span class="corpo"><span class="titulo">${esc(f.title)}</span>
         <span class="meta" style="display:block">${esc(f.director || "")}</span></span>
       </button>`).join("")
@@ -285,7 +434,7 @@ function telaListas() {
         <p class="suave pequeno">${filmes.length} filme(s)</p>
         ${filmes.map((f, i) => `
           <button class="registro" type="button" data-item="${f.id}">
-            <span class="mini">${i + 1}</span>
+            <span class="mini-pos">${i + 1}</span>${htmlMini(f)}
             <span class="corpo"><span class="titulo">${esc(f.title)}</span>
             <span class="meta" style="display:block">${esc(f.year || "")} ${esc(f.director || "")}</span></span>
           </button>`).join("") || `<div class="vazio">Lista vazia por enquanto.</div>`}
@@ -389,6 +538,7 @@ function abrirRegistro(entryId) {
   const contexto = [["Onde", e.whereWatched], ["Com quem", e.withWhom],
     ["Humor", e.mood], ["Tags", e.tags]].filter(([, v]) => v);
   abrirFolha(`
+    ${htmlPosterGrande(f)}
     <h2 style="margin-top:0">${esc(f.title)} <span class="suave">(${esc(f.year || "")})</span></h2>
     <p class="suave">${esc([f.director, f.genre, f.country].filter(Boolean).join(" · "))}</p>
     <p>${e.rating ? `<span class="estrelas" style="font-size:22px">${estrelas(e.rating)}</span>` : ""}
@@ -411,6 +561,7 @@ function abrirFilme(filmId) {
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const naWatchlist = estado.watchlist.some((w) => w.filmId === filmId);
   abrirFolha(`
+    ${htmlPosterGrande(f)}
     <h2 style="margin-top:0">${esc(f.title)} <span class="suave">(${esc(f.year || "")})</span></h2>
     <p class="suave">${esc([f.director, f.genre, f.country].filter(Boolean).join(" · ") || "Sem detalhes ainda")}</p>
     <p>${f.favorite ? "⭐ favorito · " : ""}${f.liked ? "♥ curtido · " : ""}${naWatchlist ? "na lista de quero ver" : ""}</p>
@@ -456,7 +607,11 @@ function abrirFormRegistro(entrada, filmePre) {
   let nota = e.rating || 0;
   abrirFolha(`
     <h2 style="margin-top:0">${entrada ? "Editar sessão" : "Registrar filme"}</h2>
+    ${entrada ? "" : htmlBuscaOMDb("fr")}
     <form id="form-registro">
+      <input type="hidden" id="fr-poster" value="${esc(f ? f.poster || "" : "")}">
+      <input type="hidden" id="fr-imdb" value="${esc(f ? f.imdbId || "" : "")}">
+      <div id="fr-poster-preview">${f && f.poster ? `<img class="poster-preview" src="${esc(f.poster)}" alt="">` : ""}</div>
       <label for="fr-titulo">Título *</label>
       <input id="fr-titulo" required value="${esc(f ? f.title : "")}" autocomplete="off">
       <div class="duas">
@@ -519,6 +674,17 @@ function abrirFormRegistro(entrada, filmePre) {
       if (nota < 0.5) nota = 0;
       pintarEstrelas();
     }));
+  if (!entrada) ligarBuscaOMDb("fr", (d) => {
+    if (d.title) $("#fr-titulo").value = d.title;
+    if (d.year) $("#fr-ano").value = d.year;
+    if (d.director) $("#fr-diretor").value = d.director;
+    if (d.genre) $("#fr-genero").value = d.genre;
+    if (d.country) $("#fr-pais").value = d.country;
+    $("#fr-poster").value = d.poster || "";
+    $("#fr-imdb").value = d.imdbId || "";
+    $("#fr-poster-preview").innerHTML = d.poster
+      ? `<img class="poster-preview" src="${esc(d.poster)}" alt="">` : "";
+  });
   const apagar = $("#apagar-registro");
   if (apagar) apagar.addEventListener("click", () => {
     if (confirm("Apagar este registro do diário?")) {
@@ -536,6 +702,8 @@ function abrirFormRegistro(entrada, filmePre) {
       director: $("#fr-diretor").value.trim(),
       genre: $("#fr-genero").value.trim(),
       country: $("#fr-pais").value.trim(),
+      poster: $("#fr-poster").value.trim(),
+      imdbId: $("#fr-imdb").value.trim(),
       liked: $("#fr-curtido").checked,
     });
     filme.liked = $("#fr-curtido").checked;
@@ -561,19 +729,42 @@ function abrirFormRegistro(entrada, filmePre) {
 function abrirFormQueroVer() {
   abrirFolha(`
     <h2 style="margin-top:0">Adicionar a quero ver</h2>
+    ${htmlBuscaOMDb("qv")}
     <form id="form-qv">
+      <input type="hidden" id="qv-poster" value="">
+      <input type="hidden" id="qv-imdb" value="">
+      <div id="qv-poster-preview"></div>
       <label for="qv-titulo">Título *</label><input id="qv-titulo" required autocomplete="off">
       <div class="duas">
         <div><label for="qv-ano">Ano</label><input id="qv-ano" type="number" min="1888" max="2100"></div>
         <div><label for="qv-diretor">Diretor(a)</label><input id="qv-diretor"></div>
       </div>
+      <div class="duas">
+        <div><label for="qv-genero">Gênero</label><input id="qv-genero"></div>
+        <div><label for="qv-pais">País</label><input id="qv-pais"></div>
+      </div>
       <div class="acoes"><button class="btn" type="submit">Adicionar</button></div>
     </form>`);
+  ligarBuscaOMDb("qv", (d) => {
+    if (d.title) $("#qv-titulo").value = d.title;
+    if (d.year) $("#qv-ano").value = d.year;
+    if (d.director) $("#qv-diretor").value = d.director;
+    if (d.genre) $("#qv-genero").value = d.genre;
+    if (d.country) $("#qv-pais").value = d.country;
+    $("#qv-poster").value = d.poster || "";
+    $("#qv-imdb").value = d.imdbId || "";
+    $("#qv-poster-preview").innerHTML = d.poster
+      ? `<img class="poster-preview" src="${esc(d.poster)}" alt="">` : "";
+  });
   $("#form-qv").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const filme = acharOuCriarFilme({ title: $("#qv-titulo").value.trim(),
       year: $("#qv-ano").value ? +$("#qv-ano").value : null,
-      director: $("#qv-diretor").value.trim() });
+      director: $("#qv-diretor").value.trim(),
+      genre: $("#qv-genero").value.trim(),
+      country: $("#qv-pais").value.trim(),
+      poster: $("#qv-poster").value.trim(),
+      imdbId: $("#qv-imdb").value.trim() });
     if (!estado.watchlist.some((w) => w.filmId === filme.id))
       estado.watchlist.push({ filmId: filme.id, added: new Date().toISOString().slice(0, 10) });
     salvar(); fecharFolha(); telaQueroVer(); toast("Na fila. 🍿");
@@ -783,11 +974,93 @@ function abrirDados() {
       <button class="btn" type="button" id="exportar-json">Backup completo (.json)</button>
       <button class="btn-sec" type="button" id="exportar-csv">Diário (.csv)</button>
     </div>
+    <h3>Busca de filmes (OMDb)</h3>
+    <p class="suave pequeno">Com uma chave gratuita da OMDb, você busca o filme pelo nome ao
+    registrar e o CineDiario preenche diretor, gênero, país e pôster sozinho.
+    A chave fica <b>só neste aparelho</b> — não vai para o backup nem para a internet além das buscas.
+    Pegue a sua em <b>omdbapi.com/apikey.aspx</b> (chega por e-mail; clique no link de ativação).</p>
+    <label for="chave-omdb">Chave OMDb</label>
+    <input id="chave-omdb" type="password" autocomplete="off" autocapitalize="off"
+      spellcheck="false" placeholder="${lerChaveOMDb() ? "Chave salva neste aparelho" : "Cole sua chave aqui"}">
+    <div class="acoes">
+      <button class="btn" type="button" id="salvar-chave">Salvar chave</button>
+      ${lerChaveOMDb() ? `<button class="btn-perigo" type="button" id="remover-chave">Remover</button>` : ""}
+    </div>
+    <p class="suave pequeno" id="status-chave">${lerChaveOMDb() ? "Busca ativada neste aparelho. ✓" : "Busca ainda não ativada."}</p>
+    <h3>Capas dos filmes</h3>
+    <p class="suave pequeno" id="status-capas"></p>
+    <div class="acoes">
+      <button class="btn-sec" type="button" id="buscar-capas">Buscar capas faltantes</button>
+    </div>
+    <p class="suave pequeno">Usa sua chave OMDb para preencher o pôster dos filmes já registrados
+    que ainda estão sem capa, em lotes de até 50 por vez (a cota gratuita é de 1.000 buscas/dia).</p>
     <h3>Instalar no iPhone</h3>
     <p class="suave pequeno">No Safari: toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.
     O CineDiario vira um app de verdade, funciona offline e seus dados continuam no aparelho.</p>
     <div class="acoes"><button class="btn-sec" type="button" id="fechar-dados">Fechar</button></div>`);
   $("#fechar-dados").addEventListener("click", fecharFolha);
+  $("#salvar-chave").addEventListener("click", () => {
+    const valor = $("#chave-omdb").value.trim();
+    if (!valor) { toast("Cole a chave primeiro."); return; }
+    try { localStorage.setItem(CHAVE_OMDB, valor); } catch { toast("Não consegui salvar neste aparelho."); return; }
+    $("#chave-omdb").value = "";
+    $("#chave-omdb").placeholder = "Chave salva neste aparelho";
+    $("#status-chave").textContent = "Busca ativada neste aparelho. ✓";
+    toast("Chave salva só neste aparelho. 🔑");
+  });
+  const atualizarStatusCapas = (extra) => {
+    const semCapa = estado.films.filter((f) => !f.poster).length;
+    const comCapa = estado.films.length - semCapa;
+    $("#status-capas").textContent =
+      `${comCapa} filme(s) com capa · ${semCapa} sem capa.` + (extra ? " " + extra : "");
+  };
+  atualizarStatusCapas();
+  $("#buscar-capas").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    if (!lerChaveOMDb()) {
+      toast("Cole sua chave OMDb acima primeiro. 🔑");
+      $("#chave-omdb").focus();
+      return;
+    }
+    const faltantes = estado.films.filter((f) => !f.poster).slice(0, 50);
+    if (!faltantes.length) { toast("Todos os filmes já têm capa. 🎬"); return; }
+    btn.disabled = true;
+    let achadas = 0, semResultado = 0;
+    try {
+      for (let i = 0; i < faltantes.length; i++) {
+        const f = faltantes[i];
+        btn.textContent = `Buscando capas… ${i + 1}/${faltantes.length}`;
+        const params = { t: f.title, type: "movie" };
+        if (f.year) params.y = String(f.year);
+        const d = await omdb(params);
+        const limpo = (v) => (v && v !== "N/A" ? v : "");
+        if (d && d.Response !== "False" && limpo(d.Poster)) {
+          f.poster = limpo(d.Poster);
+          if (!f.imdbId && d.imdbID) f.imdbId = d.imdbID;
+          if (!f.director && limpo(d.Director)) f.director = limpo(d.Director);
+          if (!f.genre && limpo(d.Genre)) f.genre = limpo(d.Genre);
+          if (!f.country && limpo(d.Country)) f.country = limpo(d.Country);
+          achadas++;
+        } else semResultado++;
+      }
+      salvar(); TELAS[abaAtual]();
+      atualizarStatusCapas(`Neste lote: ${achadas} capa(s) encontrada(s), ${semResultado} sem resultado.`);
+      toast(achadas ? `${achadas} capa(s) preenchida(s). 🎬` : "Nenhuma capa encontrada neste lote.");
+    } catch (err) {
+      salvar(); TELAS[abaAtual]();
+      atualizarStatusCapas(`Parou no meio: ${achadas} capa(s) preenchida(s) antes do erro.`);
+      toast(mensagemErroOMDb(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Buscar capas faltantes";
+    }
+  });
+  const btnRemoverChave = $("#remover-chave");
+  if (btnRemoverChave) btnRemoverChave.addEventListener("click", () => {
+    try { localStorage.removeItem(CHAVE_OMDB); } catch {}
+    abrirDados();
+    toast("Chave removida deste aparelho.");
+  });
   $("#arquivos-importar").addEventListener("change", async (ev) => {
     const rel = $("#relatorio-importacao");
     rel.textContent = "Importando…";

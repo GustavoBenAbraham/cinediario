@@ -40,6 +40,15 @@ Não há backend, conta, rastreamento nem analytics. O repositório contém só 
 código do app; nenhum dado pessoal entra aqui. Tudo o que você registra fica
 no IndexedDB do seu navegador/aparelho, e só sai se você exportar.
 
+## Busca de filmes (OMDb)
+
+Ao registrar um filme ou adicionar à lista de quero ver, dá para buscar pelo
+título usando a [OMDb API](https://www.omdbapi.com/) e preencher diretor,
+gênero, país e pôster automaticamente. É opcional: pegue uma chave gratuita em
+[omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx) e cole em
+**Dados → Busca de filmes (OMDb)** dentro do app. A chave fica salva **só no
+seu aparelho** — nunca no código nem no backup.
+
 ## Tecnologia
 
 HTML, CSS e JavaScript vanilla — sem framework e sem etapa de build.

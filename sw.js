@@ -1,5 +1,5 @@
 /* CineDiario — service worker: app shell offline */
-const CACHE = "cinediario-v1";
+const CACHE = "cinediario-v2";
 const SHELL = [
   ".",
   "index.html",
