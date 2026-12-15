@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#14100d"/>
+  <rect x="96" y="72" width="320" height="368" rx="28" fill="#1e1915" stroke="#3a2f24" stroke-width="6"/>
+  <rect x="96" y="72" width="52" height="368" rx="28" fill="#282019"/>
+  <g fill="#e8b34b">
+    <rect x="112" y="104" width="20" height="34" rx="6"/>
+    <rect x="112" y="166" width="20" height="34" rx="6"/>
+    <rect x="112" y="228" width="20" height="34" rx="6"/>
+    <rect x="112" y="290" width="20" height="34" rx="6"/>
+    <rect x="112" y="352" width="20" height="34" rx="6"/>
+  </g>
+  <text x="282" y="292" font-family="Georgia, 'Times New Roman', serif" font-size="150" fill="#e8b34b" text-anchor="middle">C</text>
+  <text x="282" y="368" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-style="italic" fill="#f3ead9" text-anchor="middle">diário</text>
+</svg>

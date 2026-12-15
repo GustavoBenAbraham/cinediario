@@ -38,9 +38,12 @@ gratuitas** — e os dados morando no meu aparelho, não num servidor de ningué
 
 ## Privacidade
 
-Não há backend, conta, rastreamento nem analytics. O repositório contém só o
-código do app; nenhum dado pessoal entra aqui. Tudo o que você registra fica
-no IndexedDB do seu navegador/aparelho, e só sai se você exportar.
+Não há backend, conta, rastreamento nem analytics. A versão pública contém só
+o código do app, vazia. Existe também uma versão pessoal em `/pessoal/`, sem
+importação/exportação, cujo histórico inicial viaja **cifrado**
+(PBKDF2 + AES-GCM) e só é decifrado no aparelho do dono, com a senha dele —
+o repositório nunca contém os dados em texto claro. Depois da primeira
+abertura, tudo fica no IndexedDB do aparelho.
 
 ## Busca de filmes (OMDb)
 

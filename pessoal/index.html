@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CineDiario — meu diário de bolso de cinema</title>
+<meta name="description" content="Diário pessoal de cinema: registre filmes, notas e reviews, monte listas e veja suas estatísticas completas. Seus dados ficam no seu aparelho.">
+<meta name="theme-color" content="#14171b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CineDiario">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topo">
+  <div>
+    <h1>CineDiario</h1>
+    <p class="sub">meu diário de bolso de cinema</p>
+  </div>
+  <button id="btn-config" class="btn-fantasma" type="button">Config.</button>
+</header>
+
+<main id="app" aria-live="polite"></main>
+
+<button id="fab" type="button" aria-label="Registrar filme">+</button>
+
+<nav class="abas" aria-label="Navegação principal">
+  <button type="button" data-aba="inicio" class="ativa">Início</button>
+  <button type="button" data-aba="diario">Diário</button>
+  <button type="button" data-aba="querover">Quero ver</button>
+  <button type="button" data-aba="listas">Listas</button>
+  <button type="button" data-aba="numeros">Números</button>
+</nav>
+
+<div id="folha" class="folha oculto" role="dialog" aria-modal="true">
+  <div class="folha-fundo" data-fechar></div>
+  <section class="folha-cartao">
+    <div class="alca"></div>
+    <div id="folha-conteudo"></div>
+  </section>
+</div>
+
+<div id="toast" class="toast oculto" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
