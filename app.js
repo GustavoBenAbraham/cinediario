@@ -1134,8 +1134,9 @@ function abrirDados() {
     <div class="acoes">
       <button class="btn-sec" type="button" id="buscar-capas">Buscar capas faltantes</button>
     </div>
-    <p class="suave pequeno">Usa sua chave OMDb para preencher o pôster dos filmes já registrados
-    que ainda estão sem capa, em lotes de até 50 por vez (a cota gratuita é de 1.000 buscas/dia).</p>
+    <p class="suave pequeno">Usa sua chave OMDb para preencher o pôster e os dados dos filmes já
+    registrados, até 400 filmes por toque (a cota gratuita é de 1.000 buscas/dia). Filme que a
+    OMDb não encontrar fica marcado e não trava a fila dos próximos.</p>
     <h3>Instalar no iPhone</h3>
     <p class="suave pequeno">No Safari: toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.
     O CineDiario vira um app de verdade, funciona offline e seus dados continuam no aparelho.</p>
@@ -1164,36 +1165,75 @@ function abrirDados() {
       $("#chave-omdb").focus();
       return;
     }
-    const faltantes = estado.films
-      .filter((f) => !f.poster || !f.director || !f.genre || !f.country || !f.runtime)
-      .slice(0, 50);
-    if (!faltantes.length) { toast("Capas e dados já estão completos. 🎬"); return; }
+    const incompleto = (f) =>
+      !f.poster || !f.director || !f.genre || !f.country || !f.runtime;
+    let faltantes = estado.films.filter((f) => incompleto(f) && !f.omdbTentado);
+    if (!faltantes.length) {
+      const jaTentados = estado.films.filter((f) => incompleto(f) && f.omdbTentado);
+      if (!jaTentados.length) { toast("Capas e dados já estão completos. 🎬"); return; }
+      // Só restam os que a OMDb não achou: libera para tentar de novo
+      // (vale se algum título foi corrigido desde a última busca).
+      jaTentados.forEach((f) => { delete f.omdbTentado; });
+      salvar();
+      toast(`${jaTentados.length} filme(s) não encontrados antes foram liberados. Toque de novo para tentar outra vez.`);
+      return;
+    }
+    faltantes = faltantes.slice(0, 400);
     btn.disabled = true;
-    let achadas = 0, semResultado = 0;
-    try {
-      for (let i = 0; i < faltantes.length; i++) {
-        const f = faltantes[i];
-        btn.textContent = `Buscando capas… ${i + 1}/${faltantes.length}`;
-        const params = { t: f.title, type: "movie" };
-        if (f.year) params.y = String(f.year);
-        const d = await omdb(params);
-        const limpo = (v) => (v && v !== "N/A" ? v : "");
-        if (d && d.Response !== "False" && (limpo(d.Poster) || limpo(d.Director) || limpo(d.Runtime))) {
-          if (limpo(d.Poster)) f.poster = limpo(d.Poster);
-          if (!f.imdbId && d.imdbID) f.imdbId = d.imdbID;
-          if (!f.director && limpo(d.Director)) f.director = limpo(d.Director);
-          if (!f.genre && limpo(d.Genre)) f.genre = limpo(d.Genre);
-          if (!f.country && limpo(d.Country)) f.country = limpo(d.Country);
-          if (!f.runtime && parseInt(d.Runtime, 10)) f.runtime = parseInt(d.Runtime, 10);
-          achadas++;
-        } else semResultado++;
+    let achadas = 0, semResultado = 0, processados = 0, erro = null;
+    const limpo = (v) => (v && v !== "N/A" ? v : "");
+    const buscarUm = async (f) => {
+      const params = { t: f.title, type: "movie" };
+      if (f.year) params.y = String(f.year);
+      const tentar = async (p) => {
+        try { return await omdb(p); }
+        catch (err) {
+          // Erro da OMDb sobre este título (ex.: não encontrado) não pode
+          // parar o lote; chave, cota e rede param, para tentar depois.
+          if (["sem-chave", "chave-invalida", "cota", "offline", "rede"].includes(err.message))
+            throw err;
+          return null;
+        }
+      };
+      let d = await tentar(params);
+      if (!d || !d.Title) {
+        // Ano ou tipo podem divergir (curta, série, ano de festival):
+        // uma segunda chance só pelo título, antes de marcar como tentado.
+        d = await tentar({ t: f.title });
       }
+      f.omdbTentado = true;
+      if (d && d.Response !== "False" &&
+          (limpo(d.Poster) || limpo(d.Director) || limpo(d.Runtime))) {
+        if (limpo(d.Poster)) f.poster = limpo(d.Poster);
+        if (!f.imdbId && d.imdbID) f.imdbId = d.imdbID;
+        if (!f.director && limpo(d.Director)) f.director = limpo(d.Director);
+        if (!f.genre && limpo(d.Genre)) f.genre = limpo(d.Genre);
+        if (!f.country && limpo(d.Country)) f.country = limpo(d.Country);
+        if (!f.runtime && parseInt(d.Runtime, 10)) f.runtime = parseInt(d.Runtime, 10);
+        achadas++;
+      } else semResultado++;
+    };
+    try {
+      let proximo = 0;
+      const trabalhador = async () => {
+        while (!erro && proximo < faltantes.length) {
+          const f = faltantes[proximo++];
+          await buscarUm(f);
+          processados++;
+          btn.textContent = `Buscando capas… ${processados}/${faltantes.length}`;
+          if (processados % 50 === 0) salvar();
+        }
+      };
+      await Promise.all([0, 1, 2, 3].map(async () => {
+        try { await trabalhador(); } catch (err) { erro = erro || err; }
+      }));
+      if (erro) throw erro;
       salvar(); TELAS[abaAtual]();
-      atualizarStatusCapas(`Neste lote: ${achadas} capa(s) encontrada(s), ${semResultado} sem resultado.`);
-      toast(achadas ? `${achadas} capa(s) preenchida(s). 🎬` : "Nenhuma capa encontrada neste lote.");
+      atualizarStatusCapas(`Neste lote: ${achadas} filme(s) completado(s), ${semResultado} sem resultado na OMDb (marcados, não travam a fila).`);
+      toast(achadas ? `${achadas} filme(s) completado(s). 🎬` : "Nenhum filme encontrado neste lote.");
     } catch (err) {
       salvar(); TELAS[abaAtual]();
-      atualizarStatusCapas(`Parou no meio: ${achadas} capa(s) preenchida(s) antes do erro.`);
+      atualizarStatusCapas(`Parou no meio: ${achadas} filme(s) completado(s) antes do erro. Toque de novo para continuar de onde parou.`);
       toast(mensagemErroOMDb(err));
     } finally {
       btn.disabled = false;
